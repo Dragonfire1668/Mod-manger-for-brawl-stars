@@ -5,7 +5,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q "$(ls *.zip | head -n 1)"
+      - name: Unzip and find project
+        shell: bash
+        run: |
+          shopt -s nullglob
+          echo "Zip files in repository:"; ls -l *.zip || true
+          mkdir -p unpacked
+          n=0
+          for z in *.zip; do n=$((n+1)); unzip -q "$z" -d "unpacked/$n"; done
+          project=""
+          while IFS= read -r f; do
+            d="${f%/app/src/main/java/com/example/skinshelf/Convert.kt}"
+            if [ -f "$d/settings.gradle.kts" ]; then project="$d"; break; fi
+          done < <(find . -path '*/app/src/main/java/com/example/skinshelf/Convert.kt')
+          if [ -z "$project" ]; then
+            echo "ERROR: new project not found. Files seen:"
+            find . -type f -not -path './.git/*' | head -n 60 || true
+            exit 1
+          fi
+          echo "Found project in $project"
+          echo "PROJECT=$project" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -15,11 +34,8 @@ jobs:
           gradle-version: '8.14.3'
       - name: Build app
         shell: bash
-        run: gradle -p skin-shelf :app:assembleDebug 2>&1 | tee build.log
-      - name: SHOW ERRORS
-        if: failure()
-        run: grep -E -A6 '^e:|error:|ERROR:|What went wrong' build.log | head -n 60 || tail -n 40 build.log
+        run: gradle -p "$PROJECT" :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: SkinShelf-debug-apk
-          path: skin-shelf/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT }}/app/build/outputs/apk/debug/app-debug.apk
